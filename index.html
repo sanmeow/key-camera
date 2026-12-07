@@ -1,0 +1,2209 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CamKeys 3D Studio — 多格式 3D 強制透視與無限視角關鍵幀</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+    body {
+      font-family: 'Inter', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #0b0e14;
+      color: #e2e8f0;
+      overflow: hidden;
+      user-select: none;
+    }
+    /* Custom slim scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f141d;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2b3548;
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+    /* Custom range slider */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 5px;
+      border-radius: 999px;
+      background: #243044;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #0b0e14;
+      margin-top: -4.5px;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+      transition: transform 0.12s ease, background-color 0.12s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      background: #7dd3fc;
+    }
+    .curve-svg {
+      touch-action: none;
+    }
+    .drop-active {
+      outline: 3px dashed #38bdf8;
+      outline-offset: -10px;
+      background: rgba(14, 165, 233, 0.12);
+    }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col bg-[#0b0e14] text-slate-100">
+
+  <!-- Top Toolbar -->
+  <header class="h-12 shrink-0 border-b border-slate-800/90 bg-[#111622] px-3 flex items-center justify-between gap-2 z-20">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-sky-400 to-indigo-500 flex items-center justify-center shadow-sm shrink-0">
+        <i data-lucide="camera" class="w-4 h-4 text-slate-950"></i>
+      </div>
+      <div class="min-w-0">
+        <h1 class="text-sm font-semibold tracking-tight text-slate-100 truncate">CamKeys 3D Studio</h1>
+        <p class="text-[10px] text-slate-400 hidden sm:block truncate">GLB / GLTF / OBJ / STL / PLY · 單物件獨立 FOV 強制透視 · 無限視角關鍵幀</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 shrink-0">
+      <input id="plyFileInput" type="file" accept=".glb,.gltf,.obj,.stl,.ply" multiple class="hidden" />
+      <button id="btnImportPly" type="button" title="支援 .glb / .gltf / .obj / .stl / .ply" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold transition shadow-sm">
+        <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+        <span>匯入 3D 模型</span>
+      </button>
+      <button id="btnResetDemo" type="button" title="重置內建出拳人偶與背景範例" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700/80 transition">
+        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+        <span class="hidden md:inline">範例場景</span>
+      </button>
+      <button id="btnExportGlb" type="button" title="將目前選中物件的強制透視變形結果匯出為 .GLB" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700/80 transition">
+        <i data-lucide="package" class="w-3.5 h-3.5"></i>
+        <span class="hidden sm:inline">匯出 GLB</span>
+      </button>
+      <button id="btnExportPly" type="button" title="將目前選中物件的強制透視變形結果匯出為 .PLY" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700/80 transition">
+        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+        <span class="hidden xl:inline">匯出 PLY</span>
+      </button>
+      <button id="btnScreenshot" type="button" title="下載目前畫面 PNG 截圖" class="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700/80 transition">
+        <i data-lucide="image" class="w-3.5 h-3.5"></i>
+        <span class="hidden lg:inline">截圖</span>
+      </button>
+      <button id="btnTogglePanel" type="button" title="顯示/隱藏右側控制面板" class="lg:hidden inline-flex items-center justify-center p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition">
+        <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex min-h-0 relative overflow-hidden">
+
+    <!-- 3D Viewport Container -->
+    <main id="viewportWrap" class="flex-1 relative min-w-0 bg-[#0d111a] overflow-hidden">
+      <canvas id="threeCanvas" class="w-full h-full block"></canvas>
+
+      <!-- Drag & Drop Overlay -->
+      <div id="dropOverlay" class="pointer-events-none hidden absolute inset-0 bg-sky-500/15 backdrop-blur-[2px] flex items-center justify-center z-30 border-2 border-dashed border-sky-400 m-3 rounded-2xl">
+        <div class="bg-[#0f1624]/95 px-6 py-4 rounded-xl border border-sky-400/50 text-center shadow-2xl">
+          <i data-lucide="file-box" class="w-8 h-8 text-sky-400 mx-auto mb-2"></i>
+          <p class="text-sm font-semibold text-white">放開滑鼠即可匯入 3D 模型</p>
+          <p class="text-xs text-slate-400 mt-1">支援 GLB / GLTF / OBJ / STL / PLY，保留原始材質並自動置中對焦</p>
+        </div>
+      </div>
+
+      <!-- Top-Left Viewport HUD -->
+      <div class="absolute top-3 left-3 flex flex-col items-start gap-2 pointer-events-none z-10 max-w-[calc(100%-24px)]">
+        <div class="pointer-events-auto inline-flex flex-wrap items-center gap-1.5 bg-[#111622]/85 backdrop-blur-md border border-slate-800 rounded-xl px-2.5 py-1.5 shadow-lg">
+          <span class="text-[11px] font-medium text-slate-400 mr-1">鏡頭預設</span>
+          <button type="button" data-fov-preset="15" class="fov-preset-btn px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-800/90 hover:bg-sky-500/20 hover:text-sky-300 text-slate-200 border border-slate-700/70 transition">15° 長焦</button>
+          <button type="button" data-fov-preset="28" class="fov-preset-btn px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-800/90 hover:bg-sky-500/20 hover:text-sky-300 text-slate-200 border border-slate-700/70 transition">28° 角色</button>
+          <button type="button" data-fov-preset="50" class="fov-preset-btn px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-800/90 hover:bg-sky-500/20 hover:text-sky-300 text-slate-200 border border-slate-700/70 transition">50° 標準</button>
+          <button type="button" data-fov-preset="85" class="fov-preset-btn px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-800/90 hover:bg-sky-500/20 hover:text-sky-300 text-slate-200 border border-slate-700/70 transition">85° 廣角</button>
+          <div class="h-3.5 w-px bg-slate-700 mx-0.5 hidden sm:block"></div>
+          <button id="btnFocusSelected" type="button" title="將相機對準目前選中物件" class="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-800/90 hover:bg-indigo-500/20 hover:text-indigo-300 text-slate-200 border border-slate-700/70 transition">對焦選中</button>
+        </div>
+
+        <!-- Live Telemetry & Active CamKey Badge -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <div class="bg-[#111622]/80 backdrop-blur-md border border-slate-800/90 rounded-lg px-2.5 py-1 text-[11px] text-slate-300 flex items-center gap-2.5 shadow">
+            <span>場景 FOV <strong id="hudFov" class="text-sky-400 font-semibold">45.0°</strong></span>
+            <span class="text-slate-600">|</span>
+            <span>距離 <strong id="hudDist" class="text-slate-100 font-medium">6.50</strong></span>
+            <span class="text-slate-600 hidden sm:inline">|</span>
+            <span class="hidden sm:inline">視角 <strong id="hudAngles" class="text-slate-200 font-medium">Az 0° / El 12°</strong></span>
+          </div>
+          <div id="hudCamKeyStatus" class="bg-indigo-950/85 backdrop-blur-md border border-indigo-500/40 rounded-lg px-2.5 py-1 text-[11px] text-indigo-200 shadow hidden">
+            CamKey 插值中：<strong id="hudCamKeyText" class="text-indigo-100"></strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom-Left Controls Hint -->
+      <div class="absolute bottom-3 left-3 pointer-events-none z-10 hidden sm:flex items-center gap-2 bg-[#111622]/75 backdrop-blur-md border border-slate-800/80 rounded-lg px-2.5 py-1 text-[11px] text-slate-400">
+        <span>左鍵拖曳：旋轉</span>
+        <span class="text-slate-600">·</span>
+        <span>右鍵 / Shift+拖曳：平移</span>
+        <span class="text-slate-600">·</span>
+        <span>滾輪：縮放</span>
+        <span class="text-slate-600">·</span>
+        <span class="text-sky-300/90">Alt + 滾輪：Dolly Zoom 調 FOV</span>
+      </div>
+
+      <!-- Quick Capture Floating Button on Bottom-Right of Viewport -->
+      <button id="btnQuickCapture" type="button" class="absolute bottom-3 right-3 z-10 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-semibold shadow-lg shadow-indigo-950/50 transition">
+        <i data-lucide="plus-circle" class="w-4 h-4"></i>
+        <span>擷取目前視角 CamKey</span>
+      </button>
+    </main>
+
+    <!-- Right Inspector Sidebar -->
+    <aside id="inspectorPanel" class="w-80 sm:w-[350px] shrink-0 bg-[#111622] border-l border-slate-800/90 flex flex-col min-h-0 z-20 transition-transform duration-200 absolute lg:static right-0 top-0 bottom-0 shadow-2xl lg:shadow-none translate-x-full lg:translate-x-0">
+      
+      <!-- Tabs -->
+      <div class="grid grid-cols-3 border-b border-slate-800 bg-[#0e131e] p-1 gap-1 shrink-0">
+        <button type="button" data-tab="scene" class="tab-btn py-1.5 px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1 bg-sky-500/15 text-sky-300 border border-sky-500/30">
+          <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+          <span>場景物件</span>
+        </button>
+        <button type="button" data-tab="forced" class="tab-btn py-1.5 px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1 text-slate-400 hover:text-slate-200 border border-transparent">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+          <span>強制透視</span>
+        </button>
+        <button type="button" data-tab="camkeys" class="tab-btn py-1.5 px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1 text-slate-400 hover:text-slate-200 border border-transparent">
+          <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+          <span>CamKeys</span>
+          <span id="camKeyCountBadge" class="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] bg-indigo-500/30 text-indigo-200">0</span>
+        </button>
+      </div>
+
+      <!-- Active Object Selector Strip -->
+      <div class="px-3 py-2 bg-[#141a29] border-b border-slate-800/80 flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span class="text-[11px] text-slate-400 shrink-0">編輯物件：</span>
+          <select id="activeObjectSelect" class="bg-[#0b0e14] border border-slate-700 rounded-md px-2 py-1 text-xs font-medium text-slate-100 focus:outline-none focus:border-sky-400 truncate max-w-[180px]"></select>
+        </div>
+        <span id="activeObjVertCount" class="text-[10px] text-slate-400 font-mono shrink-0">0 verts</span>
+      </div>
+
+      <!-- Tab Panels Scroll Area -->
+      <div class="flex-1 overflow-y-auto p-3 space-y-4">
+
+        <!-- TAB 1: SCENE & OBJECTS -->
+        <section id="tab-scene" class="space-y-4">
+          <!-- Unity-Style Scene Camera Card -->
+          <div class="rounded-xl bg-[#161d2d] border border-slate-800 p-3 space-y-3">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-1.5">
+                <i data-lucide="video" class="w-4 h-4 text-sky-400"></i>
+                <h2 class="text-xs font-semibold text-slate-100">場景相機 FOV (Unity Dolly Zoom)</h2>
+              </div>
+              <span id="sceneFovVal" class="text-xs font-mono font-semibold text-sky-400">45.0°</span>
+            </div>
+
+            <input id="sceneFovSlider" type="range" min="10" max="120" step="0.5" value="45" class="w-full" />
+
+            <div class="flex items-center justify-between gap-2 pt-0.5">
+              <label class="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input id="dollyZoomToggle" type="checkbox" checked class="rounded border-slate-600 bg-slate-900 text-sky-500 focus:ring-0" />
+                <span>自動距離補償（主體維持同大小）</span>
+              </label>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <label class="inline-flex items-center gap-2 text-[11px] text-slate-400 cursor-pointer">
+                <input id="showGridToggle" type="checkbox" checked class="rounded border-slate-600 bg-slate-900 text-sky-500 focus:ring-0" />
+                <span>顯示地板格線</span>
+              </label>
+              <label class="inline-flex items-center gap-2 text-[11px] text-slate-400 cursor-pointer">
+                <input id="showFocusPlaneToggle" type="checkbox" class="rounded border-slate-600 bg-slate-900 text-sky-500 focus:ring-0" />
+                <span>顯示對焦基準面</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Shading & Lighting -->
+          <div class="rounded-xl bg-[#161d2d] border border-slate-800 p-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h2 class="text-xs font-semibold text-slate-100">著色模式 (Shading)</h2>
+            </div>
+            <div class="grid grid-cols-5 gap-1">
+              <button type="button" data-shading="original" class="shading-btn py-1.5 rounded-lg text-[11px] font-medium bg-sky-500/20 text-sky-300 border border-sky-500/40 transition">原材質</button>
+              <button type="button" data-shading="clay" class="shading-btn py-1.5 rounded-lg text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">黏土</button>
+              <button type="button" data-shading="vertex" class="shading-btn py-1.5 rounded-lg text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">頂點色</button>
+              <button type="button" data-shading="normal" class="shading-btn py-1.5 rounded-lg text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">法線</button>
+              <button type="button" data-shading="wireframe" class="shading-btn py-1.5 rounded-lg text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">線框</button>
+            </div>
+          </div>
+
+          <!-- Scene Object List -->
+          <div class="rounded-xl bg-[#161d2d] border border-slate-800 p-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h2 class="text-xs font-semibold text-slate-100">場景物件清單</h2>
+              <span class="text-[10px] text-slate-400">可獨立設定每個物件的 FOV</span>
+            </div>
+            <div id="objectListContainer" class="space-y-1.5"></div>
+            <p class="text-[11px] text-slate-400 leading-relaxed pt-1 border-t border-slate-800/80">
+              提示：直接把 <code class="text-sky-300">.glb</code> / <code class="text-sky-300">.gltf</code> / <code class="text-sky-300">.obj</code> / <code class="text-sky-300">.stl</code> / <code class="text-sky-300">.ply</code> 拖曳到左側 3D 畫面，即可新增為獨立物件。
+            </p>
+          </div>
+        </section>
+
+        <!-- TAB 2: FORCED PERSPECTIVE (PER-OBJECT FOV + FALLOFF CURVE) -->
+        <section id="tab-forced" class="space-y-3.5 hidden">
+          <div class="rounded-xl bg-[#161d2d] border border-slate-800 p-3 space-y-3">
+            <div class="flex items-center justify-between">
+              <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-100 cursor-pointer">
+                <input id="fpEnabledToggle" type="checkbox" checked class="rounded border-slate-600 bg-slate-900 text-sky-500 focus:ring-0" />
+                <span>啟用此物件的強制透視</span>
+              </label>
+              <button id="btnResetFp" type="button" class="text-[11px] text-slate-400 hover:text-sky-300 transition">重設</button>
+            </div>
+
+            <!-- Custom FOV per Object -->
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-xs">
+                <span class="text-slate-300 font-medium">物件專屬 FOV (Custom FOV)</span>
+                <span id="objFovVal" class="font-mono font-semibold text-amber-400">92°</span>
+              </div>
+              <input id="objFovSlider" type="range" min="10" max="140" step="1" value="92" class="w-full" />
+              <div class="flex justify-between text-[10px] text-slate-500">
+                <span>10° 極度扁平</span>
+                <span>與場景同步</span>
+                <span>140° 誇張透視</span>
+              </div>
+            </div>
+
+            <!-- Front Push / Enlarge (Punch / Kick) -->
+            <div class="space-y-1.5 pt-1 border-t border-slate-800/80">
+              <div class="flex items-center justify-between text-xs">
+                <span class="text-slate-300">前景放大 (拳頭/踢擊誇張)</span>
+                <span id="frontScaleVal" class="font-mono text-sky-300">1.35x</span>
+              </div>
+              <input id="frontScaleSlider" type="range" min="0.4" max="2.6" step="0.02" value="1.35" class="w-full" />
+            </div>
+
+            <!-- Back Pull / Shrink -->
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-xs">
+                <span class="text-slate-300">後景縮放 (遠端壓縮/遠離)</span>
+                <span id="backScaleVal" class="font-mono text-sky-300">0.78x</span>
+              </div>
+              <input id="backScaleSlider" type="range" min="0.3" max="1.8" step="0.02" value="0.78" class="w-full" />
+            </div>
+
+            <!-- Depth Stretch -->
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-xs">
+                <span class="text-slate-300">前後推拉 (Depth Push/Pull)</span>
+                <span id="depthStretchVal" class="font-mono text-sky-300">1.20x</span>
+              </div>
+              <input id="depthStretchSlider" type="range" min="0.2" max="2.5" step="0.05" value="1.2" class="w-full" />
+            </div>
+
+            <!-- Focus Plane Offset -->
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-xs">
+                <span class="text-slate-300">對焦基準面偏移 (Focus Offset)</span>
+                <span id="focusOffsetVal" class="font-mono text-slate-300">0.00</span>
+              </div>
+              <input id="focusOffsetSlider" type="range" min="-1.5" max="1.5" step="0.05" value="0" class="w-full" />
+              <p class="text-[10px] text-slate-500">正值將基準面移向身體後方，讓前方拳頭吃到更多放大權重</p>
+            </div>
+          </div>
+
+          <!-- Interactive Falloff Curve Editor -->
+          <div class="rounded-xl bg-[#161d2d] border border-slate-800 p-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-1.5">
+                <i data-lucide="spline" class="w-4 h-4 text-amber-400"></i>
+                <h3 class="text-xs font-semibold text-slate-100">衰減曲線 (Falloff Curve)</h3>
+              </div>
+              <span class="text-[10px] text-slate-400">拖曳控制點調整</span>
+            </div>
+
+            <div class="rounded-lg bg-[#0b0e14] border border-slate-800 p-2">
+              <svg id="falloffCurveSvg" viewBox="0 0 240 120" class="w-full h-32 curve-svg">
+                <!-- Grid -->
+                <g stroke="#1e293b" stroke-width="1">
+                  <line x1="16" y1="16" x2="224" y2="16" />
+                  <line x1="16" y1="60" x2="224" y2="60" stroke-dasharray="3 3" />
+                  <line x1="16" y1="104" x2="224" y2="104" />
+                  <line x1="16" y1="16" x2="16" y2="104" />
+                  <line x1="120" y1="16" x2="120" y2="104" stroke-dasharray="3 3" />
+                  <line x1="224" y1="16" x2="224" y2="104" />
+                </g>
+                <!-- Axis Labels -->
+                <text x="16" y="116" fill="#64748b" font-size="9">對焦面 (0)</text>
+                <text x="180" y="116" fill="#64748b" font-size="9">邊緣極值 (1)</text>
+                <!-- Handle Guide Lines -->
+                <line id="curveGuide1" x1="16" y1="104" x2="80" y2="90" stroke="#475569" stroke-width="1" stroke-dasharray="2 2" />
+                <line id="curveGuide2" x1="224" y1="16" x2="160" y2="30" stroke="#475569" stroke-width="1" stroke-dasharray="2 2" />
+                <!-- Filled area -->
+                <path id="curveAreaPath" fill="rgba(56, 189, 248, 0.14)" d="" />
+                <!-- Curve path -->
+                <path id="curveStrokePath" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" d="" />
+                <!-- Endpoints -->
+                <circle cx="16" cy="104" r="3.5" fill="#94a3b8" />
+                <circle cx="224" cy="16" r="3.5" fill="#94a3b8" />
+                <!-- Draggable Bezier Control Points -->
+                <circle id="curveHandle1" cx="80" cy="90" r="6.5" fill="#f59e0b" stroke="#0b0e14" stroke-width="2" class="cursor-grab active:cursor-grabbing" />
+                <circle id="curveHandle2" cx="160" cy="30" r="6.5" fill="#38bdf8" stroke="#0b0e14" stroke-width="2" class="cursor-grab active:cursor-grabbing" />
+              </svg>
+            </div>
+
+            <div class="grid grid-cols-4 gap-1.5">
+              <button type="button" data-curve-preset="linear" class="curve-preset-btn py-1 rounded-md text-[10px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">線性</button>
+              <button type="button" data-curve-preset="punch" class="curve-preset-btn py-1 rounded-md text-[10px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">出拳爆發</button>
+              <button type="button" data-curve-preset="smooth" class="curve-preset-btn py-1 rounded-md text-[10px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">S 曲線</button>
+              <button type="button" data-curve-preset="soft" class="curve-preset-btn py-1 rounded-md text-[10px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">柔和漸進</button>
+            </div>
+          </div>
+
+          <!-- CamProps Proportion Tweaks -->
+          <div class="rounded-xl bg-[#161d2d] border border-slate-800 p-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-semibold text-slate-100">CamProps 物件比例微調</h3>
+              <span class="text-[10px] text-slate-400">可隨 CamKeys 插值</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              <div class="space-y-1">
+                <div class="flex justify-between text-[10px] text-slate-400">
+                  <span>寬 X</span>
+                  <span id="propScaleXVal" class="font-mono text-slate-200">1.00</span>
+                </div>
+                <input id="propScaleX" type="range" min="0.5" max="1.6" step="0.02" value="1" class="w-full" />
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-[10px] text-slate-400">
+                  <span>高 Y</span>
+                  <span id="propScaleYVal" class="font-mono text-slate-200">1.00</span>
+                </div>
+                <input id="propScaleY" type="range" min="0.5" max="1.6" step="0.02" value="1" class="w-full" />
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-[10px] text-slate-400">
+                  <span>深 Z</span>
+                  <span id="propScaleZVal" class="font-mono text-slate-200">1.00</span>
+                </div>
+                <input id="propScaleZ" type="range" min="0.5" max="1.6" step="0.02" value="1" class="w-full" />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: UNLIMITED CAMKEYS / CAMPROPS -->
+        <section id="tab-camkeys" class="space-y-3.5 hidden">
+          <div class="rounded-xl bg-[#161d2d] border border-slate-800 p-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-100 cursor-pointer">
+                <input id="camKeysAutoDriveToggle" type="checkbox" checked class="rounded border-slate-600 bg-slate-900 text-indigo-500 focus:ring-0" />
+                <span>依相機視角自動混合 CamKeys</span>
+              </label>
+            </div>
+            <p class="text-[11px] text-slate-400 leading-relaxed">
+              將鏡頭轉到任意角度、調好「強制透視」與「比例」後按下擷取。之後只要轉動相機，系統就會依目前視角自動平滑插值所有 CamKeys！
+            </p>
+            <div class="flex gap-1.5 pt-1">
+              <input id="camKeyNameInput" type="text" placeholder="輸入視角名稱（例如：正面出拳）" class="flex-1 min-w-0 bg-[#0b0e14] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-400" />
+              <button id="btnCaptureCamKey" type="button" class="px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-semibold shrink-0 transition">
+                + 擷取
+              </button>
+            </div>
+          </div>
+
+          <div id="camKeysListContainer" class="space-y-2"></div>
+        </section>
+
+      </div>
+    </aside>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-slate-900/95 border border-slate-700 text-xs font-medium text-slate-100 shadow-2xl opacity-0 pointer-events-none transition-opacity duration-200"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. UTILITY & TOAST
+      // =========================================================================
+      const toastEl = document.getElementById('toast');
+      let toastTimer = null;
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.remove('opacity-0');
+        toastEl.classList.add('opacity-100');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.remove('opacity-100');
+          toastEl.classList.add('opacity-0');
+        }, 2600);
+      }
+
+      function clamp(v, min, max) {
+        return Math.max(min, Math.min(max, v));
+      }
+
+      function lerp(a, b, t) {
+        return a + (b - a) * t;
+      }
+
+      // Cubic Bezier evaluation y(x) for falloff curve with endpoints (0,0) and (1,1)
+      function evalCubicBezierY(x, x1, y1, x2, y2) {
+        x = clamp(x, 0, 1);
+        // Solve t for cubic bezier x(t) via Newton-Raphson / binary search
+        let lo = 0, hi = 1, t = x;
+        for (let i = 0; i < 10; i++) {
+          t = 0.5 * (lo + hi);
+          const u = 1 - t;
+          const bx = 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t;
+          if (bx < x) lo = t;
+          else hi = t;
+        }
+        const u = 1 - t;
+        return clamp(3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t, 0, 1);
+      }
+
+      // =========================================================================
+      // 2. SELF-CONTAINED PLY PARSER (ASCII & BINARY LE/BE, MESH OR POINT CLOUD)
+      // =========================================================================
+      function parsePLYBuffer(arrayBuffer) {
+        const bytes = new Uint8Array(arrayBuffer);
+        // Find end_header
+        let headerText = '';
+        let headerEndByte = 0;
+        const maxHeaderScan = Math.min(bytes.length, 65536);
+        const decoder = new TextDecoder('utf-8');
+        const probe = decoder.decode(bytes.subarray(0, maxHeaderScan));
+        const endMatch = probe.match(/end_header\r?\n/);
+        if (!endMatch) {
+          throw new Error('無效的 PLY 檔案：找不到 end_header');
+        }
+        headerText = probe.slice(0, endMatch.index);
+        headerEndByte = new TextEncoder().encode(probe.slice(0, endMatch.index + endMatch[0].length)).length;
+
+        const lines = headerText.split(/\r?\n/);
+        let format = 'ascii';
+        const elements = [];
+        let currentElement = null;
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line || line.startsWith('comment') || line.startsWith('obj_info')) continue;
+          const tokens = line.split(/\s+/);
+          if (tokens[0] === 'format') {
+            format = tokens[1];
+          } else if (tokens[0] === 'element') {
+            currentElement = { name: tokens[1], count: parseInt(tokens[2], 10), properties: [] };
+            elements.push(currentElement);
+          } else if (tokens[0] === 'property' && currentElement) {
+            if (tokens[1] === 'list') {
+              currentElement.properties.push({
+                isList: true,
+                countType: tokens[2],
+                itemType: tokens[3],
+                name: tokens[4]
+              });
+            } else {
+              currentElement.properties.push({
+                isList: false,
+                type: tokens[1],
+                name: tokens[2]
+              });
+            }
+          }
+        }
+
+        const positions = [];
+        const normals = [];
+        const colors = [];
+        const indices = [];
+
+        const vertexEl = elements.find(e => e.name === 'vertex');
+        if (!vertexEl || vertexEl.count <= 0) {
+          throw new Error('PLY 檔案中沒有頂點資料');
+        }
+
+        const hasNormal = vertexEl.properties.some(p => p.name === 'nx');
+        const hasColor = vertexEl.properties.some(p => p.name === 'red' || p.name === 'r');
+
+        if (format === 'ascii') {
+          const bodyText = decoder.decode(bytes.subarray(headerEndByte));
+          const bodyLines = bodyText.split(/\r?\n/);
+          let lineIdx = 0;
+
+          function nextDataLine() {
+            while (lineIdx < bodyLines.length) {
+              const l = bodyLines[lineIdx++].trim();
+              if (l.length > 0) return l;
+            }
+            return null;
+          }
+
+          for (const el of elements) {
+            if (el.name === 'vertex') {
+              const idxMap = {};
+              el.properties.forEach((p, i) => { idxMap[p.name] = i; });
+              const ix = idxMap.x, iy = idxMap.y, iz = idxMap.z;
+              const inx = idxMap.nx, iny = idxMap.ny, inz = idxMap.nz;
+              const ir = idxMap.red !== undefined ? idxMap.red : idxMap.r;
+              const ig = idxMap.green !== undefined ? idxMap.green : idxMap.g;
+              const ib = idxMap.blue !== undefined ? idxMap.blue : idxMap.b;
+              const colorProp = el.properties[ir];
+              const colorScale = (colorProp && (colorProp.type === 'float' || colorProp.type === 'float32' || colorProp.type === 'double')) ? 1 : 1 / 255;
+
+              for (let i = 0; i < el.count; i++) {
+                const l = nextDataLine();
+                if (!l) break;
+                const parts = l.split(/\s+/);
+                positions.push(parseFloat(parts[ix]) || 0, parseFloat(parts[iy]) || 0, parseFloat(parts[iz]) || 0);
+                if (hasNormal) {
+                  normals.push(parseFloat(parts[inx]) || 0, parseFloat(parts[iny]) || 0, parseFloat(parts[inz]) || 0);
+                }
+                if (hasColor) {
+                  colors.push(
+                    clamp((parseFloat(parts[ir]) || 0) * colorScale, 0, 1),
+                    clamp((parseFloat(parts[ig]) || 0) * colorScale, 0, 1),
+                    clamp((parseFloat(parts[ib]) || 0) * colorScale, 0, 1)
+                  );
+                }
+              }
+            } else if (el.name === 'face') {
+              for (let i = 0; i < el.count; i++) {
+                const l = nextDataLine();
+                if (!l) break;
+                const parts = l.split(/\s+/);
+                const count = parseInt(parts[0], 10);
+                if (count >= 3) {
+                  const v0 = parseInt(parts[1], 10);
+                  for (let k = 1; k < count - 1; k++) {
+                    indices.push(v0, parseInt(parts[1 + k], 10), parseInt(parts[2 + k], 10));
+                  }
+                }
+              }
+            } else {
+              for (let i = 0; i < el.count; i++) nextDataLine();
+            }
+          }
+        } else {
+          // Binary little or big endian
+          const littleEndian = format === 'binary_little_endian';
+          const view = new DataView(arrayBuffer, headerEndByte);
+          let offset = 0;
+
+          function readVal(type) {
+            let val = 0;
+            switch (type) {
+              case 'char': case 'int8': val = view.getInt8(offset); offset += 1; break;
+              case 'uchar': case 'uint8': val = view.getUint8(offset); offset += 1; break;
+              case 'short': case 'int16': val = view.getInt16(offset, littleEndian); offset += 2; break;
+              case 'ushort': case 'uint16': val = view.getUint16(offset, littleEndian); offset += 2; break;
+              case 'int': case 'int32': val = view.getInt32(offset, littleEndian); offset += 4; break;
+              case 'uint': case 'uint32': val = view.getUint32(offset, littleEndian); offset += 4; break;
+              case 'float': case 'float32': val = view.getFloat32(offset, littleEndian); offset += 4; break;
+              case 'double': case 'float64': val = view.getFloat64(offset, littleEndian); offset += 8; break;
+              default: val = view.getFloat32(offset, littleEndian); offset += 4; break;
+            }
+            return val;
+          }
+
+          for (const el of elements) {
+            if (el.name === 'vertex') {
+              for (let i = 0; i < el.count; i++) {
+                let x = 0, y = 0, z = 0, nx = 0, ny = 0, nz = 0, r = 0.8, g = 0.8, b = 0.8;
+                for (const p of el.properties) {
+                  if (p.isList) {
+                    const c = readVal(p.countType);
+                    for (let k = 0; k < c; k++) readVal(p.itemType);
+                  } else {
+                    const v = readVal(p.type);
+                    const isFloat = (p.type === 'float' || p.type === 'float32' || p.type === 'double' || p.type === 'float64');
+                    if (p.name === 'x') x = v;
+                    else if (p.name === 'y') y = v;
+                    else if (p.name === 'z') z = v;
+                    else if (p.name === 'nx') nx = v;
+                    else if (p.name === 'ny') ny = v;
+                    else if (p.name === 'nz') nz = v;
+                    else if (p.name === 'red' || p.name === 'r') r = isFloat ? v : v / 255;
+                    else if (p.name === 'green' || p.name === 'g') g = isFloat ? v : v / 255;
+                    else if (p.name === 'blue' || p.name === 'b') b = isFloat ? v : v / 255;
+                  }
+                }
+                positions.push(x, y, z);
+                if (hasNormal) normals.push(nx, ny, nz);
+                if (hasColor) colors.push(clamp(r, 0, 1), clamp(g, 0, 1), clamp(b, 0, 1));
+              }
+            } else if (el.name === 'face') {
+              for (let i = 0; i < el.count; i++) {
+                for (const p of el.properties) {
+                  if (p.isList) {
+                    const c = readVal(p.countType);
+                    const faceVerts = [];
+                    for (let k = 0; k < c; k++) faceVerts.push(readVal(p.itemType));
+                    if ((p.name === 'vertex_indices' || p.name === 'vertex_index') && c >= 3) {
+                      for (let k = 1; k < c - 1; k++) {
+                        indices.push(faceVerts[0], faceVerts[k], faceVerts[k + 1]);
+                      }
+                    }
+                  } else {
+                    readVal(p.type);
+                  }
+                }
+              }
+            } else {
+              for (let i = 0; i < el.count; i++) {
+                for (const p of el.properties) {
+                  if (p.isList) {
+                    const c = readVal(p.countType);
+                    for (let k = 0; k < c; k++) readVal(p.itemType);
+                  } else {
+                    readVal(p.type);
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        if (hasColor && colors.length === positions.length) {
+          geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+        }
+        if (indices.length > 0) {
+          geometry.setIndex(indices);
+        }
+        if (hasNormal && normals.length === positions.length) {
+          geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+        } else if (indices.length > 0) {
+          geometry.computeVertexNormals();
+        }
+        return { geometry, isPointCloud: indices.length === 0 };
+      }
+
+      // Export deformed object (single or multi-mesh) to ASCII PLY
+      function exportGeometryToPLY(objRecord) {
+        const targets = objRecord.deformTargets || [];
+        const hasAnyColor = targets.some(t => !!t.geometry.attributes.color);
+        const vertLines = [];
+        const faceLines = [];
+        const v = new THREE.Vector3();
+        let vertOffset = 0;
+
+        objRecord.mesh.updateMatrixWorld(true);
+        for (const t of targets) {
+          const geom = t.geometry;
+          const pos = geom.attributes.position;
+          const col = geom.attributes.color;
+          const idx = geom.index;
+          t.mesh.updateMatrixWorld(true);
+          for (let i = 0; i < pos.count; i++) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(t.mesh.matrixWorld);
+            if (hasAnyColor) {
+              const r = col ? Math.round(clamp(col.getX(i), 0, 1) * 255) : 204;
+              const g = col ? Math.round(clamp(col.getY(i), 0, 1) * 255) : 213;
+              const b = col ? Math.round(clamp(col.getZ(i), 0, 1) * 255) : 225;
+              vertLines.push(`${v.x.toFixed(5)} ${v.y.toFixed(5)} ${v.z.toFixed(5)} ${r} ${g} ${b}`);
+            } else {
+              vertLines.push(`${v.x.toFixed(5)} ${v.y.toFixed(5)} ${v.z.toFixed(5)}`);
+            }
+          }
+          if (!t.isPointCloud) {
+            if (idx) {
+              for (let i = 0; i + 2 < idx.count; i += 3) {
+                faceLines.push(`3 ${idx.getX(i) + vertOffset} ${idx.getX(i + 1) + vertOffset} ${idx.getX(i + 2) + vertOffset}`);
+              }
+            } else {
+              for (let i = 0; i + 2 < pos.count; i += 3) {
+                faceLines.push(`3 ${i + vertOffset} ${i + 1 + vertOffset} ${i + 2 + vertOffset}`);
+              }
+            }
+          }
+          vertOffset += pos.count;
+        }
+
+        const header = [
+          'ply',
+          'format ascii 1.0',
+          'comment Exported from CamKeys 3D Studio (Forced Perspective Applied)',
+          `element vertex ${vertLines.length}`,
+          'property float x',
+          'property float y',
+          'property float z'
+        ];
+        if (hasAnyColor) {
+          header.push('property uchar red', 'property uchar green', 'property uchar blue');
+        }
+        if (faceLines.length > 0) {
+          header.push(`element face ${faceLines.length}`, 'property list uchar int vertex_indices');
+        }
+        header.push('end_header');
+        return header.concat(vertLines, faceLines).join('\n');
+      }
+
+      function exportObjectToGLB(objRecord) {
+        if (!THREE.GLTFExporter) {
+          showToast('GLB 匯出元件尚未載入完成');
+          return;
+        }
+        const exporter = new THREE.GLTFExporter();
+        exporter.parse(
+          objRecord.mesh,
+          result => {
+            const blob = result instanceof ArrayBuffer
+              ? new Blob([result], { type: 'model/gltf-binary' })
+              : new Blob([JSON.stringify(result)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${objRecord.name.replace(/\s+/g, '_')}_forced_perspective.glb`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showToast(`已匯出「${objRecord.name}」的強制透視變形 GLB`);
+          },
+          { binary: true }
+        );
+      }
+
+      // =========================================================================
+      // 3. PROCEDURAL DEMO MESH BUILDERS (ACTION PUNCH FIGURE + BG PILLARS)
+      // =========================================================================
+      function mergeGeometriesWithColors(parts) {
+        let totalVerts = 0;
+        let totalIndices = 0;
+        const prepared = parts.map(p => {
+          const g = p.geom.clone();
+          if (p.matrix) g.applyMatrix4(p.matrix);
+          const nonIdx = g.index ? g.toNonIndexed() : g;
+          const count = nonIdx.attributes.position.count;
+          totalVerts += count;
+          totalIndices += count;
+          return { geom: nonIdx, color: new THREE.Color(p.color) };
+        });
+
+        const positions = new Float32Array(totalVerts * 3);
+        const colors = new Float32Array(totalVerts * 3);
+        let offset = 0;
+        for (const item of prepared) {
+          const pos = item.geom.attributes.position;
+          for (let i = 0; i < pos.count; i++) {
+            positions[(offset + i) * 3] = pos.getX(i);
+            positions[(offset + i) * 3 + 1] = pos.getY(i);
+            positions[(offset + i) * 3 + 2] = pos.getZ(i);
+            colors[(offset + i) * 3] = item.color.r;
+            colors[(offset + i) * 3 + 1] = item.color.g;
+            colors[(offset + i) * 3 + 2] = item.color.b;
+          }
+          offset += pos.count;
+        }
+        const merged = new THREE.BufferGeometry();
+        merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        merged.computeVertexNormals();
+        return merged;
+      }
+
+      function makeTransform(pos, rot, scale) {
+        const m = new THREE.Matrix4();
+        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2]));
+        m.compose(new THREE.Vector3(...pos), q, new THREE.Vector3(...scale));
+        return m;
+      }
+
+      function buildActionPunchFigureGeometry() {
+        const parts = [];
+        // Torso (leaning forward dynamically)
+        parts.push({ geom: new THREE.BoxGeometry(0.75, 0.95, 0.45, 4, 5, 3), color: '#38bdf8', matrix: makeTransform([0, 1.35, -0.05], [0.22, -0.25, 0.05], [1, 1, 1]) });
+        // Pelvis
+        parts.push({ geom: new THREE.BoxGeometry(0.62, 0.32, 0.38, 3, 2, 2), color: '#1e293b', matrix: makeTransform([-0.05, 0.82, -0.15], [0.1, -0.15, 0], [1, 1, 1]) });
+        // Head + Visor
+        parts.push({ geom: new THREE.SphereGeometry(0.28, 18, 14), color: '#f8fafc', matrix: makeTransform([0.05, 2.02, 0.12], [0.1, 0, 0], [0.95, 1.05, 1]) });
+        parts.push({ geom: new THREE.BoxGeometry(0.36, 0.11, 0.14, 2, 1, 1), color: '#f59e0b', matrix: makeTransform([0.06, 2.04, 0.35], [0.05, 0, 0], [1, 1, 1]) });
+
+        // Right Punching Arm (extended far forward along +Z!)
+        parts.push({ geom: new THREE.CylinderGeometry(0.12, 0.14, 0.65, 12, 4), color: '#0284c7', matrix: makeTransform([0.42, 1.56, 0.32], [1.45, 0, -0.18], [1, 1, 1]) });
+        parts.push({ geom: new THREE.CylinderGeometry(0.13, 0.11, 0.68, 12, 4), color: '#e2e8f0', matrix: makeTransform([0.48, 1.58, 0.92], [1.55, 0, -0.06], [1, 1, 1]) });
+        // Giant Punching Fist + Knuckle Guard (Forward at Z = +1.45)
+        parts.push({ geom: new THREE.DodecahedronGeometry(0.27, 1), color: '#fb923c', matrix: makeTransform([0.50, 1.60, 1.42], [0.2, 0.4, 0], [1.05, 0.95, 1.15]) });
+        parts.push({ geom: new THREE.TorusGeometry(0.22, 0.045, 10, 20), color: '#facc15', matrix: makeTransform([0.49, 1.59, 1.18], [0, 0, 0], [1, 1, 1]) });
+
+        // Left Guard Arm (pulled back along -Z)
+        parts.push({ geom: new THREE.CylinderGeometry(0.11, 0.13, 0.6, 12, 3), color: '#0284c7', matrix: makeTransform([-0.50, 1.42, -0.25], [-0.8, 0.3, 0.45], [1, 1, 1]) });
+        parts.push({ geom: new THREE.CylinderGeometry(0.11, 0.10, 0.55, 12, 3), color: '#e2e8f0', matrix: makeTransform([-0.68, 1.24, -0.62], [-1.2, 0.2, 0.3], [1, 1, 1]) });
+        parts.push({ geom: new THREE.SphereGeometry(0.16, 12, 10), color: '#fb923c', matrix: makeTransform([-0.75, 1.18, -0.88], [0, 0, 0], [1, 1, 1]) });
+
+        // Front Stance Leg (Left)
+        parts.push({ geom: new THREE.CylinderGeometry(0.14, 0.16, 0.65, 12, 3), color: '#334155', matrix: makeTransform([-0.26, 0.52, 0.16], [0.65, 0, 0.1], [1, 1, 1]) });
+        parts.push({ geom: new THREE.CylinderGeometry(0.11, 0.13, 0.62, 12, 3), color: '#0f172a', matrix: makeTransform([-0.32, 0.22, 0.40], [-0.15, 0, 0.05], [1, 1, 1]) });
+        parts.push({ geom: new THREE.BoxGeometry(0.24, 0.14, 0.42, 2, 1, 2), color: '#ef4444', matrix: makeTransform([-0.34, 0.07, 0.52], [0, 0.1, 0], [1, 1, 1]) });
+
+        // Back Bracing Leg (Right, trailing far behind)
+        parts.push({ geom: new THREE.CylinderGeometry(0.14, 0.16, 0.68, 12, 3), color: '#334155', matrix: makeTransform([0.22, 0.52, -0.45], [-0.75, 0, -0.1], [1, 1, 1]) });
+        parts.push({ geom: new THREE.CylinderGeometry(0.11, 0.13, 0.68, 12, 3), color: '#0f172a', matrix: makeTransform([0.30, 0.24, -0.92], [-0.85, 0, -0.08], [1, 1, 1]) });
+        parts.push({ geom: new THREE.BoxGeometry(0.24, 0.14, 0.42, 2, 1, 2), color: '#ef4444', matrix: makeTransform([0.34, 0.07, -1.16], [0, -0.2, 0], [1, 1, 1]) });
+
+        return mergeGeometriesWithColors(parts);
+      }
+
+      function buildBackgroundPillarsGeometry() {
+        const parts = [];
+        const coords = [
+          [-3.2, 1.8, -3.5, 0.7, 3.6, 0.7, '#334155'],
+          [-1.4, 2.4, -4.6, 0.9, 4.8, 0.9, '#475569'],
+          [1.6, 2.1, -4.4, 0.85, 4.2, 0.85, '#3b4a62'],
+          [3.4, 1.5, -3.2, 0.7, 3.0, 0.7, '#334155'],
+          [0.1, 1.1, -5.6, 2.2, 2.2, 0.6, '#1e293b']
+        ];
+        for (const [x, y, z, w, h, d, c] of coords) {
+          parts.push({
+            geom: new THREE.BoxGeometry(w, h, d, 2, 6, 2),
+            color: c,
+            matrix: makeTransform([x, y, z], [0, 0, 0], [1, 1, 1])
+          });
+        }
+        return mergeGeometriesWithColors(parts);
+      }
+
+      // =========================================================================
+      // 4. THREE.JS SCENE, CAMERA & CUSTOM ORBIT + DOLLY ZOOM CONTROLLER
+      // =========================================================================
+      const canvas = document.getElementById('threeCanvas');
+      const viewportWrap = document.getElementById('viewportWrap');
+
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setClearColor(0x0d111a, 1);
+
+      const scene = new THREE.Scene();
+      scene.fog = new THREE.Fog(0x0d111a, 24, 90);
+
+      const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 500);
+
+      // Studio 3-point lighting
+      const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.85);
+      scene.add(hemiLight);
+
+      const keyLight = new THREE.DirectionalLight(0xffffff, 1.05);
+      keyLight.position.set(5, 8, 6);
+      scene.add(keyLight);
+
+      const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.55);
+      rimLight.position.set(-6, 4, -5);
+      scene.add(rimLight);
+
+      const gridHelper = new THREE.GridHelper(16, 16, 0x334155, 0x1a2234);
+      scene.add(gridHelper);
+
+      // Focus Plane Visual Helper (follows selected object's focus plane)
+      const focusPlaneHelper = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.2, 3.2),
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.14,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        })
+      );
+      const focusRing = new THREE.LineLoop(
+        new THREE.EdgesGeometry(new THREE.PlaneGeometry(3.2, 3.2)),
+        new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.6 })
+      );
+      focusPlaneHelper.add(focusRing);
+      focusPlaneHelper.visible = false;
+      scene.add(focusPlaneHelper);
+
+      // Orbit Camera State
+      const orbit = {
+        target: new THREE.Vector3(0.1, 1.25, 0.15),
+        spherical: new THREE.Spherical(5.6, Math.PI * 0.44, 0.35),
+        dollyZoomEnabled: true,
+        isDragging: false,
+        dragMode: 'orbit', // 'orbit' | 'pan'
+        lastX: 0,
+        lastY: 0,
+        animGoal: null // smooth transition to a CamKey angle
+      };
+
+      function applyOrbitToCamera() {
+        const offset = new THREE.Vector3().setFromSpherical(orbit.spherical);
+        camera.position.copy(orbit.target).add(offset);
+        camera.lookAt(orbit.target);
+        camera.far = Math.max(200, orbit.spherical.radius * 18);
+        camera.near = Math.max(0.02, orbit.spherical.radius * 0.005);
+        camera.updateProjectionMatrix();
+        camera.updateMatrixWorld(true);
+      }
+
+      function setSceneFov(newFovDeg, useDollyZoom) {
+        newFovDeg = clamp(newFovDeg, 10, 120);
+        const oldFovRad = THREE.MathUtils.degToRad(camera.fov);
+        const newFovRad = THREE.MathUtils.degToRad(newFovDeg);
+        if (useDollyZoom) {
+          const ratio = Math.tan(oldFovRad * 0.5) / Math.tan(newFovRad * 0.5);
+          orbit.spherical.radius = clamp(orbit.spherical.radius * ratio, 0.5, 180);
+        }
+        camera.fov = newFovDeg;
+        applyOrbitToCamera();
+        syncSceneFovUI();
+      }
+
+      applyOrbitToCamera();
+
+      // Mouse / Touch controls on canvas
+      canvas.addEventListener('contextmenu', e => e.preventDefault());
+      canvas.addEventListener('pointerdown', e => {
+        orbit.animGoal = null;
+        orbit.isDragging = true;
+        orbit.dragMode = (e.button === 2 || e.shiftKey) ? 'pan' : 'orbit';
+        orbit.lastX = e.clientX;
+        orbit.lastY = e.clientY;
+        canvas.setPointerCapture(e.pointerId);
+      });
+      canvas.addEventListener('pointermove', e => {
+        if (!orbit.isDragging) return;
+        const dx = e.clientX - orbit.lastX;
+        const dy = e.clientY - orbit.lastY;
+        orbit.lastX = e.clientX;
+        orbit.lastY = e.clientY;
+
+        if (orbit.dragMode === 'orbit') {
+          orbit.spherical.theta -= dx * 0.0075;
+          orbit.spherical.phi = clamp(orbit.spherical.phi - dy * 0.0075, 0.08, Math.PI - 0.08);
+        } else {
+          // Pan along camera local right & up
+          const panSpeed = orbit.spherical.radius * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * 0.0022;
+          const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0);
+          const up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1);
+          orbit.target.addScaledVector(right, -dx * panSpeed);
+          orbit.target.addScaledVector(up, dy * panSpeed);
+        }
+        applyOrbitToCamera();
+      });
+      canvas.addEventListener('pointerup', e => {
+        orbit.isDragging = false;
+        try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+      });
+      canvas.addEventListener('wheel', e => {
+        e.preventDefault();
+        orbit.animGoal = null;
+        if (e.altKey) {
+          // Unity-style Alt + Wheel Dolly Zoom FOV!
+          const delta = e.deltaY > 0 ? 2.5 : -2.5;
+          setSceneFov(camera.fov + delta, orbit.dollyZoomEnabled);
+        } else {
+          const factor = e.deltaY > 0 ? 1.09 : 0.92;
+          orbit.spherical.radius = clamp(orbit.spherical.radius * factor, 0.5, 180);
+          applyOrbitToCamera();
+        }
+      }, { passive: false });
+
+      // =========================================================================
+      // 5. APP STATE: OBJECTS, FORCED PERSPECTIVE & UNLIMITED CAMKEYS
+      // =========================================================================
+      const state = {
+        objects: [],
+        selectedId: null,
+        shading: 'original',
+        showFocusPlane: false,
+        nextObjId: 1,
+        nextKeyId: 1
+      };
+
+      const CURVE_PRESETS = {
+        linear: { x1: 0.33, y1: 0.33, x2: 0.67, y2: 0.67 },
+        punch:  { x1: 0.12, y1: 0.85, x2: 0.45, y2: 0.98 },
+        smooth: { x1: 0.42, y1: 0.02, x2: 0.58, y2: 0.98 },
+        soft:   { x1: 0.65, y1: 0.08, x2: 0.88, y2: 0.55 }
+      };
+
+      function createDefaultParams() {
+        return {
+          fpEnabled: true,
+          objFov: 45,
+          frontScale: 1.0,
+          backScale: 1.0,
+          depthStretch: 1.0,
+          focusOffset: 0.0,
+          curve: { ...CURVE_PRESETS.smooth },
+          scaleX: 1.0,
+          scaleY: 1.0,
+          scaleZ: 1.0
+        };
+      }
+
+      function createMaterialForMode(mode, hasVertexColor, isPointCloud, originalMaterial) {
+        if (mode === 'original' && originalMaterial) {
+          return originalMaterial;
+        }
+        if (isPointCloud) {
+          return new THREE.PointsMaterial({
+            size: 0.04,
+            vertexColors: hasVertexColor,
+            color: hasVertexColor ? 0xffffff : 0x38bdf8
+          });
+        }
+        if (mode === 'normal') {
+          return new THREE.MeshNormalMaterial({ flatShading: false });
+        }
+        if (mode === 'wireframe') {
+          return new THREE.MeshStandardMaterial({
+            color: 0x38bdf8,
+            wireframe: true
+          });
+        }
+        if (mode === 'vertex' && hasVertexColor) {
+          return new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            vertexColors: true,
+            roughness: 0.55,
+            metalness: 0.08
+          });
+        }
+        if (mode === 'clay') {
+          return new THREE.MeshStandardMaterial({
+            color: 0xcbd5e1,
+            vertexColors: false,
+            roughness: 0.68,
+            metalness: 0.05
+          });
+        }
+        // Fallback original/standard (respects vertex colors when present)
+        return new THREE.MeshStandardMaterial({
+          color: hasVertexColor ? 0xf8fafc : 0xcbd5e1,
+          vertexColors: hasVertexColor,
+          roughness: 0.58,
+          metalness: 0.08
+        });
+      }
+
+      function applyShadingToObject(obj, mode) {
+        for (const t of obj.deformTargets) {
+          const prevMat = t.mesh.material;
+          const nextMat = createMaterialForMode(mode, t.hasVertexColor, t.isPointCloud, t.originalMaterial);
+          t.mesh.material = nextMat;
+          // Dispose temporary override material (never dispose originalMaterial!)
+          if (prevMat && prevMat !== t.originalMaterial && prevMat !== nextMat && !Array.isArray(prevMat)) {
+            prevMat.dispose();
+          }
+        }
+      }
+
+      function registerSceneObject(name, rootObj, formatTag, initialParams, presetCamKeys) {
+        rootObj.updateMatrixWorld(true);
+        const deformTargets = [];
+        let totalVerts = 0;
+
+        rootObj.traverse(child => {
+          if ((child.isMesh || child.isPoints) && child.geometry && child.geometry.attributes && child.geometry.attributes.position) {
+            // Clone geometry so shared geometries deform independently
+            const geom = child.geometry.clone();
+            const posAttr = geom.attributes.position;
+            // Ensure standard Float32BufferAttribute (handles InterleavedBufferAttribute from some GLBs)
+            const basePositions = new Float32Array(posAttr.count * 3);
+            for (let i = 0; i < posAttr.count; i++) {
+              basePositions[i * 3] = posAttr.getX(i);
+              basePositions[i * 3 + 1] = posAttr.getY(i);
+              basePositions[i * 3 + 2] = posAttr.getZ(i);
+            }
+            geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(basePositions), 3));
+            if (child.isMesh && !geom.attributes.normal) {
+              geom.computeVertexNormals();
+            }
+            child.geometry = geom;
+
+            const isPointCloud = !!child.isPoints;
+            const hasVertexColor = !!geom.attributes.color;
+            const originalMaterial = child.material || createMaterialForMode('original', hasVertexColor, isPointCloud, null);
+            child.material = originalMaterial;
+
+            deformTargets.push({
+              mesh: child,
+              geometry: geom,
+              basePositions,
+              originalMaterial,
+              isPointCloud,
+              hasVertexColor
+            });
+            totalVerts += posAttr.count;
+          }
+        });
+
+        if (deformTargets.length === 0) {
+          throw new Error('模型中找不到可渲染的網格或點雲');
+        }
+
+        const box = new THREE.Box3().setFromObject(rootObj);
+        const center = new THREE.Vector3();
+        box.getCenter(center);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        const radius = Math.max(size.length() * 0.5, 0.5);
+
+        scene.add(rootObj);
+
+        const id = 'obj_' + (state.nextObjId++);
+        const params = Object.assign(createDefaultParams(), initialParams || {});
+
+        const record = {
+          id,
+          name,
+          formatTag: formatTag || 'MESH',
+          mesh: rootObj,
+          deformTargets,
+          totalVerts,
+          localCenter: center.clone(),
+          boundingRadius: radius,
+          visible: true,
+          params,
+          effectiveParams: Object.assign({}, params, { curve: { ...params.curve } }),
+          autoDriveCamKeys: true,
+          camKeys: (presetCamKeys || []).map(k => ({
+            id: 'ck_' + (state.nextKeyId++),
+            name: k.name,
+            dir: new THREE.Vector3(k.dir[0], k.dir[1], k.dir[2]).normalize(),
+            spherical: k.spherical ? { ...k.spherical } : null,
+            sceneFov: k.sceneFov || 45,
+            falloffAngle: k.falloffAngle || 65,
+            params: Object.assign(createDefaultParams(), k.params, {
+              curve: { ...(k.params.curve || CURVE_PRESETS.smooth) }
+            }),
+            liveWeight: 0
+          }))
+        };
+
+        applyShadingToObject(record, state.shading);
+        state.objects.push(record);
+        return record;
+      }
+
+      function addSceneObject(name, geometry, isPointCloud, initialParams, presetCamKeys, formatTag) {
+        const hasVertexColor = !!geometry.attributes.color;
+        const mat = createMaterialForMode('original', hasVertexColor, isPointCloud, null);
+        const mesh = isPointCloud ? new THREE.Points(geometry, mat) : new THREE.Mesh(geometry, mat);
+        return registerSceneObject(name, mesh, formatTag || 'PLY', initialParams, presetCamKeys);
+      }
+
+      function normalizeRootGroup(rootObj) {
+        const wrapper = new THREE.Group();
+        wrapper.add(rootObj);
+        wrapper.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(rootObj);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        const maxDim = Math.max(size.x, size.y, size.z, 1e-5);
+        const scale = 2.4 / maxDim;
+        rootObj.scale.multiplyScalar(scale);
+        wrapper.updateMatrixWorld(true);
+        const scaledBox = new THREE.Box3().setFromObject(rootObj);
+        const center = new THREE.Vector3();
+        scaledBox.getCenter(center);
+        rootObj.position.x -= center.x;
+        rootObj.position.y -= scaledBox.min.y;
+        rootObj.position.z -= center.z;
+        wrapper.updateMatrixWorld(true);
+        return wrapper;
+      }
+
+      function clearAllObjects() {
+        for (const obj of state.objects) {
+          scene.remove(obj.mesh);
+          for (const t of obj.deformTargets) {
+            t.geometry.dispose();
+            if (t.mesh.material && !Array.isArray(t.mesh.material)) t.mesh.material.dispose();
+          }
+        }
+        state.objects = [];
+        state.selectedId = null;
+      }
+
+      function loadDemoScene() {
+        clearAllObjects();
+
+        // 1. Action Punch Character with 2 pre-captured CamKeys so user immediately feels the magic!
+        const heroGeom = buildActionPunchFigureGeometry();
+        const hero = addSceneObject(
+          '出拳角色 (範例主體)',
+          heroGeom,
+          false,
+          {
+            fpEnabled: true,
+            objFov: 78,
+            frontScale: 1.30,
+            backScale: 0.84,
+            depthStretch: 1.15,
+            focusOffset: 0.10,
+            curve: { ...CURVE_PRESETS.punch },
+            scaleX: 1, scaleY: 1, scaleZ: 1
+          },
+          [
+            {
+              name: '正面出拳誇張 (Front Punch)',
+              dir: [0.44, 0.18, 0.88],
+              spherical: { radius: 6.8, phi: 1.36, theta: 0.48 },
+              sceneFov: 45,
+              falloffAngle: 70,
+              params: {
+                fpEnabled: true,
+                objFov: 80,
+                frontScale: 1.34,
+                backScale: 0.82,
+                depthStretch: 1.16,
+                focusOffset: 0.10,
+                curve: { ...CURVE_PRESETS.punch },
+                scaleX: 1.03, scaleY: 1.0, scaleZ: 1.0
+              }
+            },
+            {
+              name: '側面平視檢視 (Side Telephoto)',
+              dir: [0.98, 0.12, 0.10],
+              spherical: { radius: 6.2, phi: 1.44, theta: 1.47 },
+              sceneFov: 45,
+              falloffAngle: 65,
+              params: {
+                fpEnabled: true,
+                objFov: 20,
+                frontScale: 1.0,
+                backScale: 1.0,
+                depthStretch: 0.95,
+                focusOffset: 0.0,
+                curve: { ...CURVE_PRESETS.linear },
+                scaleX: 1.0, scaleY: 1.0, scaleZ: 1.0
+              }
+            }
+          ]
+        );
+
+        // 2. Background Pillars (independent FOV!)
+        const bgGeom = buildBackgroundPillarsGeometry();
+        addSceneObject(
+          '背景建築柱群',
+          bgGeom,
+          false,
+          {
+            fpEnabled: true,
+            objFov: 26,
+            frontScale: 1.0,
+            backScale: 1.0,
+            depthStretch: 1.0,
+            focusOffset: 0,
+            curve: { ...CURVE_PRESETS.linear },
+            scaleX: 1, scaleY: 1, scaleZ: 1
+          },
+          []
+        );
+
+        state.selectedId = hero.id;
+        orbit.target.set(0.1, 1.25, 0.15);
+        orbit.spherical.set(6.8, 1.36, 0.48);
+        camera.fov = 45;
+        applyOrbitToCamera();
+        refreshAllUI();
+        showToast('已載入範例：試著左右旋轉鏡頭，觀察正面出拳誇張 vs 側面長焦平視！');
+      }
+
+      function getSelectedObject() {
+        return state.objects.find(o => o.id === state.selectedId) || state.objects[0] || null;
+      }
+
+      // =========================================================================
+      // 6. REAL-TIME ENGINE: CAMKEYS ANGLE INTERPOLATION + FORCED PERSPECTIVE
+      // =========================================================================
+      const _tmpMatView = new THREE.Matrix4();
+      const _tmpMatInvView = new THREE.Matrix4();
+      const _tmpWorldCenter = new THREE.Vector3();
+      const _tmpCamDir = new THREE.Vector3();
+      const _tmpCenterView = new THREE.Vector3();
+      const _tmpV = new THREE.Vector3();
+
+      function computeCamKeysBlend(obj) {
+        const base = obj.params;
+        const eff = obj.effectiveParams;
+
+        // Reset live weights
+        for (const ck of obj.camKeys) ck.liveWeight = 0;
+
+        if (!obj.autoDriveCamKeys || obj.camKeys.length === 0) {
+          Object.assign(eff, base);
+          eff.curve = { ...base.curve };
+          return [];
+        }
+
+        // Direction from object center to camera
+        _tmpWorldCenter.copy(obj.localCenter).applyMatrix4(obj.mesh.matrixWorld);
+        _tmpCamDir.copy(camera.position).sub(_tmpWorldCenter).normalize();
+
+        let totalW = 0;
+        const activeList = [];
+
+        for (const ck of obj.camKeys) {
+          const dot = clamp(_tmpCamDir.dot(ck.dir), -1, 1);
+          const angleDeg = THREE.MathUtils.radToDeg(Math.acos(dot));
+          const cone = Math.max(5, ck.falloffAngle);
+          let w = 0;
+          if (angleDeg < cone) {
+            const u = 1 - angleDeg / cone;
+            // Smoothstep falloff
+            w = u * u * (3 - 2 * u);
+          }
+          ck.liveWeight = w;
+          if (w > 0.001) {
+            totalW += w;
+            activeList.push({ ck, w });
+          }
+        }
+
+        if (totalW <= 0.0001) {
+          Object.assign(eff, base);
+          eff.curve = { ...base.curve };
+          return [];
+        }
+
+        // If totalW < 1, blend remaining (1 - totalW) with base parameters; if >= 1, normalize
+        const baseW = totalW < 1 ? (1 - totalW) : 0;
+        const norm = totalW < 1 ? 1 : totalW;
+
+        eff.fpEnabled = base.fpEnabled;
+        eff.objFov = base.objFov * baseW;
+        eff.frontScale = base.frontScale * baseW;
+        eff.backScale = base.backScale * baseW;
+        eff.depthStretch = base.depthStretch * baseW;
+        eff.focusOffset = base.focusOffset * baseW;
+        eff.scaleX = base.scaleX * baseW;
+        eff.scaleY = base.scaleY * baseW;
+        eff.scaleZ = base.scaleZ * baseW;
+        eff.curve = {
+          x1: base.curve.x1 * baseW,
+          y1: base.curve.y1 * baseW,
+          x2: base.curve.x2 * baseW,
+          y2: base.curve.y2 * baseW
+        };
+
+        for (const item of activeList) {
+          const nw = item.w / norm;
+          const p = item.ck.params;
+          eff.objFov += p.objFov * nw;
+          eff.frontScale += p.frontScale * nw;
+          eff.backScale += p.backScale * nw;
+          eff.depthStretch += p.depthStretch * nw;
+          eff.focusOffset += p.focusOffset * nw;
+          eff.scaleX += p.scaleX * nw;
+          eff.scaleY += p.scaleY * nw;
+          eff.scaleZ += p.scaleZ * nw;
+          eff.curve.x1 += p.curve.x1 * nw;
+          eff.curve.y1 += p.curve.y1 * nw;
+          eff.curve.x2 += p.curve.x2 * nw;
+          eff.curve.y2 += p.curve.y2 * nw;
+          item.ck.liveWeight = nw;
+        }
+        return activeList;
+      }
+
+      const _tmpChildInvWorld = new THREE.Matrix4();
+      const _tmpObjCenterInChild = new THREE.Vector3();
+
+      function applyForcedPerspectiveToObject(obj) {
+        if (!obj.visible) return;
+        const p = obj.effectiveParams;
+        const isIdentityScale = Math.abs(p.scaleX - 1) < 1e-4 && Math.abs(p.scaleY - 1) < 1e-4 && Math.abs(p.scaleZ - 1) < 1e-4;
+
+        if (!p.fpEnabled && isIdentityScale) {
+          for (const t of obj.deformTargets) {
+            const posAttr = t.geometry.attributes.position;
+            posAttr.array.set(t.basePositions);
+            posAttr.needsUpdate = true;
+          }
+          return;
+        }
+
+        obj.mesh.updateMatrixWorld(true);
+        // Compute shared focus center in camera view space
+        _tmpWorldCenter.copy(obj.localCenter).applyMatrix4(obj.mesh.matrixWorld);
+        _tmpCenterView.copy(_tmpWorldCenter).applyMatrix4(camera.matrixWorldInverse);
+        const depthC = Math.max(0.25, -_tmpCenterView.z + p.focusOffset);
+
+        const tanScene = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+        const tanObj = Math.tan(THREE.MathUtils.degToRad(clamp(p.objFov, 8, 150) * 0.5));
+        const dVirt = Math.max(0.2, depthC * (tanScene / tanObj));
+        const falloffRange = Math.max(0.35, obj.boundingRadius * 1.15);
+
+        const { x1, y1, x2, y2 } = p.curve;
+        const sx = p.scaleX, sy = p.scaleY, sz = p.scaleZ;
+        const fpOn = p.fpEnabled;
+        const frontScale = p.frontScale;
+        const backScale = p.backScale;
+        const depthStretch = p.depthStretch;
+
+        for (const t of obj.deformTargets) {
+          const posAttr = t.geometry.attributes.position;
+          const dst = posAttr.array;
+          const src = t.basePositions;
+          const count = posAttr.count;
+
+          t.mesh.updateMatrixWorld(true);
+          _tmpMatView.multiplyMatrices(camera.matrixWorldInverse, t.mesh.matrixWorld);
+          _tmpMatInvView.copy(_tmpMatView).invert();
+
+          // Map shared object center into this child's local space for uniform CamProps scaling
+          _tmpChildInvWorld.copy(t.mesh.matrixWorld).invert();
+          _tmpObjCenterInChild.copy(_tmpWorldCenter).applyMatrix4(_tmpChildInvWorld);
+          const cx = _tmpObjCenterInChild.x;
+          const cy = _tmpObjCenterInChild.y;
+          const cz = _tmpObjCenterInChild.z;
+
+          for (let i = 0; i < count; i++) {
+            const i3 = i * 3;
+            _tmpV.set(
+              cx + (src[i3] - cx) * sx,
+              cy + (src[i3 + 1] - cy) * sy,
+              cz + (src[i3 + 2] - cz) * sz
+            );
+
+            if (fpOn) {
+              _tmpV.applyMatrix4(_tmpMatView);
+              const depth = -_tmpV.z;
+              if (depth > 0.08) {
+                const delta = depth - depthC;
+                const tNorm = clamp(Math.abs(delta) / falloffRange, 0, 1);
+                const w = evalCubicBezierY(tNorm, x1, y1, x2, y2);
+
+                const stretchedDelta = delta * lerp(1.0, depthStretch, w);
+                const newDepth = Math.max(0.12, depthC + stretchedDelta);
+
+                const virtDepth = Math.max(0.45 * dVirt, dVirt + stretchedDelta * 0.65);
+                const fovRatio = (newDepth / depthC) / (virtDepth / dVirt);
+                const blendedFovScale = lerp(1.0, clamp(fovRatio, 0.42, 2.15), w);
+
+                const artistTarget = delta < 0 ? frontScale : backScale;
+                const artistScale = lerp(1.0, artistTarget, w);
+
+                const totalXYScale = blendedFovScale * artistScale;
+
+                const rayScaleAtOld = depth / depthC;
+                const centerXAtOld = _tmpCenterView.x * rayScaleAtOld;
+                const centerYAtOld = _tmpCenterView.y * rayScaleAtOld;
+
+                const relX = _tmpV.x - centerXAtOld;
+                const relY = _tmpV.y - centerYAtOld;
+
+                const rayScaleAtNew = newDepth / depthC;
+                _tmpV.x = _tmpCenterView.x * rayScaleAtNew + relX * totalXYScale;
+                _tmpV.y = _tmpCenterView.y * rayScaleAtNew + relY * totalXYScale;
+                _tmpV.z = -newDepth;
+              }
+              _tmpV.applyMatrix4(_tmpMatInvView);
+            }
+
+            dst[i3] = _tmpV.x;
+            dst[i3 + 1] = _tmpV.y;
+            dst[i3 + 2] = _tmpV.z;
+          }
+
+          posAttr.needsUpdate = true;
+        }
+      }
+
+      // =========================================================================
+      // 7. UI BINDINGS & INTERACTIVE FALLOFF CURVE EDITOR
+      // =========================================================================
+      const el = {
+        sceneFovSlider: document.getElementById('sceneFovSlider'),
+        sceneFovVal: document.getElementById('sceneFovVal'),
+        dollyZoomToggle: document.getElementById('dollyZoomToggle'),
+        showGridToggle: document.getElementById('showGridToggle'),
+        showFocusPlaneToggle: document.getElementById('showFocusPlaneToggle'),
+        hudFov: document.getElementById('hudFov'),
+        hudDist: document.getElementById('hudDist'),
+        hudAngles: document.getElementById('hudAngles'),
+        hudCamKeyStatus: document.getElementById('hudCamKeyStatus'),
+        hudCamKeyText: document.getElementById('hudCamKeyText'),
+        activeObjectSelect: document.getElementById('activeObjectSelect'),
+        activeObjVertCount: document.getElementById('activeObjVertCount'),
+        objectListContainer: document.getElementById('objectListContainer'),
+        fpEnabledToggle: document.getElementById('fpEnabledToggle'),
+        objFovSlider: document.getElementById('objFovSlider'),
+        objFovVal: document.getElementById('objFovVal'),
+        frontScaleSlider: document.getElementById('frontScaleSlider'),
+        frontScaleVal: document.getElementById('frontScaleVal'),
+        backScaleSlider: document.getElementById('backScaleSlider'),
+        backScaleVal: document.getElementById('backScaleVal'),
+        depthStretchSlider: document.getElementById('depthStretchSlider'),
+        depthStretchVal: document.getElementById('depthStretchVal'),
+        focusOffsetSlider: document.getElementById('focusOffsetSlider'),
+        focusOffsetVal: document.getElementById('focusOffsetVal'),
+        propScaleX: document.getElementById('propScaleX'),
+        propScaleY: document.getElementById('propScaleY'),
+        propScaleZ: document.getElementById('propScaleZ'),
+        propScaleXVal: document.getElementById('propScaleXVal'),
+        propScaleYVal: document.getElementById('propScaleYVal'),
+        propScaleZVal: document.getElementById('propScaleZVal'),
+        camKeysAutoDriveToggle: document.getElementById('camKeysAutoDriveToggle'),
+        camKeyNameInput: document.getElementById('camKeyNameInput'),
+        camKeysListContainer: document.getElementById('camKeysListContainer'),
+        camKeyCountBadge: document.getElementById('camKeyCountBadge'),
+        curveSvg: document.getElementById('falloffCurveSvg'),
+        curveStrokePath: document.getElementById('curveStrokePath'),
+        curveAreaPath: document.getElementById('curveAreaPath'),
+        curveHandle1: document.getElementById('curveHandle1'),
+        curveHandle2: document.getElementById('curveHandle2'),
+        curveGuide1: document.getElementById('curveGuide1'),
+        curveGuide2: document.getElementById('curveGuide2'),
+        inspectorPanel: document.getElementById('inspectorPanel')
+      };
+
+      function syncSceneFovUI() {
+        el.sceneFovSlider.value = camera.fov.toFixed(1);
+        el.sceneFovVal.textContent = camera.fov.toFixed(1) + '°';
+        el.hudFov.textContent = camera.fov.toFixed(1) + '°';
+      }
+
+      function renderFalloffCurveSvg(curve) {
+        const x0 = 16, y0 = 104, w = 208, h = 88;
+        const px1 = x0 + curve.x1 * w;
+        const py1 = y0 - curve.y1 * h;
+        const px2 = x0 + curve.x2 * w;
+        const py2 = y0 - curve.y2 * h;
+        const d = `M ${x0} ${y0} C ${px1.toFixed(1)} ${py1.toFixed(1)}, ${px2.toFixed(1)} ${py2.toFixed(1)}, ${x0 + w} ${y0 - h}`;
+        el.curveStrokePath.setAttribute('d', d);
+        el.curveAreaPath.setAttribute('d', d + ` L ${x0 + w} ${y0} Z`);
+        el.curveHandle1.setAttribute('cx', px1.toFixed(1));
+        el.curveHandle1.setAttribute('cy', py1.toFixed(1));
+        el.curveHandle2.setAttribute('cx', px2.toFixed(1));
+        el.curveHandle2.setAttribute('cy', py2.toFixed(1));
+        el.curveGuide1.setAttribute('x2', px1.toFixed(1));
+        el.curveGuide1.setAttribute('y2', py1.toFixed(1));
+        el.curveGuide2.setAttribute('x2', px2.toFixed(1));
+        el.curveGuide2.setAttribute('y2', py2.toFixed(1));
+      }
+
+      // Dragging curve handles
+      let activeCurveHandle = null;
+      function bindHandleDrag(handleEl, which) {
+        handleEl.addEventListener('pointerdown', e => {
+          e.stopPropagation();
+          activeCurveHandle = which;
+          handleEl.setPointerCapture(e.pointerId);
+        });
+      }
+      bindHandleDrag(el.curveHandle1, 1);
+      bindHandleDrag(el.curveHandle2, 2);
+
+      el.curveSvg.addEventListener('pointermove', e => {
+        if (!activeCurveHandle) return;
+        const obj = getSelectedObject();
+        if (!obj) return;
+        const rect = el.curveSvg.getBoundingClientRect();
+        const svgX = ((e.clientX - rect.left) / rect.width) * 240;
+        const svgY = ((e.clientY - rect.top) / rect.height) * 120;
+        const nx = clamp((svgX - 16) / 208, 0.02, 0.98);
+        const ny = clamp((104 - svgY) / 88, 0.0, 1.0);
+        if (activeCurveHandle === 1) {
+          obj.params.curve.x1 = nx;
+          obj.params.curve.y1 = ny;
+        } else {
+          obj.params.curve.x2 = nx;
+          obj.params.curve.y2 = ny;
+        }
+        renderFalloffCurveSvg(obj.params.curve);
+      });
+      window.addEventListener('pointerup', () => { activeCurveHandle = null; });
+
+      function syncObjectControlsUI() {
+        const obj = getSelectedObject();
+        if (!obj) return;
+        const p = obj.params;
+        el.activeObjVertCount.textContent = obj.totalVerts.toLocaleString() + ' verts';
+        el.fpEnabledToggle.checked = p.fpEnabled;
+        el.objFovSlider.value = p.objFov;
+        el.objFovVal.textContent = Math.round(p.objFov) + '°';
+        el.frontScaleSlider.value = p.frontScale;
+        el.frontScaleVal.textContent = p.frontScale.toFixed(2) + 'x';
+        el.backScaleSlider.value = p.backScale;
+        el.backScaleVal.textContent = p.backScale.toFixed(2) + 'x';
+        el.depthStretchSlider.value = p.depthStretch;
+        el.depthStretchVal.textContent = p.depthStretch.toFixed(2) + 'x';
+        el.focusOffsetSlider.value = p.focusOffset;
+        el.focusOffsetVal.textContent = p.focusOffset.toFixed(2);
+        el.propScaleX.value = p.scaleX;
+        el.propScaleXVal.textContent = p.scaleX.toFixed(2);
+        el.propScaleY.value = p.scaleY;
+        el.propScaleYVal.textContent = p.scaleY.toFixed(2);
+        el.propScaleZ.value = p.scaleZ;
+        el.propScaleZVal.textContent = p.scaleZ.toFixed(2);
+        el.camKeysAutoDriveToggle.checked = obj.autoDriveCamKeys;
+        el.camKeyCountBadge.textContent = String(obj.camKeys.length);
+        renderFalloffCurveSvg(p.curve);
+      }
+
+      function renderObjectList() {
+        el.activeObjectSelect.innerHTML = '';
+        el.objectListContainer.innerHTML = '';
+
+        for (const obj of state.objects) {
+          const opt = document.createElement('option');
+          opt.value = obj.id;
+          opt.textContent = obj.name;
+          if (obj.id === state.selectedId) opt.selected = true;
+          el.activeObjectSelect.appendChild(opt);
+
+          const isSelected = obj.id === state.selectedId;
+          const row = document.createElement('div');
+          row.className = `flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border cursor-pointer transition ${
+            isSelected
+              ? 'bg-sky-500/15 border-sky-500/50 text-slate-100'
+              : 'bg-[#0e131e] border-slate-800 text-slate-300 hover:border-slate-700'
+          }`;
+          row.innerHTML = `
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-medium truncate">${escapeHtml(obj.name)}</div>
+              <div class="text-[10px] text-slate-400 flex items-center gap-1.5 mt-0.5">
+                <span class="px-1 rounded bg-slate-800 text-sky-300 font-mono text-[9px]">${escapeHtml(obj.formatTag)}</span>
+                <span>FOV ${Math.round(obj.effectiveParams.objFov)}°</span>
+                <span>·</span>
+                <span>${obj.camKeys.length} CamKeys</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" data-action="vis" class="p-1 rounded hover:bg-slate-700/80 text-slate-300" title="顯示/隱藏">
+                ${obj.visible ? '👁️' : '🚫'}
+              </button>
+              <button type="button" data-action="del" class="p-1 rounded hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 text-xs" title="刪除物件">
+                ✕
+              </button>
+            </div>
+          `;
+          row.addEventListener('click', e => {
+            const btn = e.target.closest('button');
+            if (btn) {
+              e.stopPropagation();
+              const act = btn.getAttribute('data-action');
+              if (act === 'vis') {
+                obj.visible = !obj.visible;
+                obj.mesh.visible = obj.visible;
+                renderObjectList();
+              } else if (act === 'del') {
+                if (state.objects.length <= 1) {
+                  showToast('至少需要保留一個場景物件');
+                  return;
+                }
+                scene.remove(obj.mesh);
+                for (const t of obj.deformTargets) t.geometry.dispose();
+                state.objects = state.objects.filter(o => o.id !== obj.id);
+                if (state.selectedId === obj.id) state.selectedId = state.objects[0].id;
+                refreshAllUI();
+              }
+              return;
+            }
+            state.selectedId = obj.id;
+            refreshAllUI();
+          });
+          el.objectListContainer.appendChild(row);
+        }
+      }
+
+      function renderCamKeysList() {
+        const obj = getSelectedObject();
+        el.camKeysListContainer.innerHTML = '';
+        if (!obj) return;
+        el.camKeyCountBadge.textContent = String(obj.camKeys.length);
+
+        if (obj.camKeys.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'rounded-xl border border-dashed border-slate-700/80 p-5 text-center text-xs text-slate-400';
+          empty.textContent = '此物件尚未擷取任何 CamKey。旋轉到喜歡的視角後，點擊上方「+ 擷取」即可無限新增。';
+          el.camKeysListContainer.appendChild(empty);
+          return;
+        }
+
+        for (const ck of obj.camKeys) {
+          const az = Math.round(THREE.MathUtils.radToDeg(Math.atan2(ck.dir.x, ck.dir.z)));
+          const elDeg = Math.round(THREE.MathUtils.radToDeg(Math.asin(clamp(ck.dir.y, -1, 1))));
+          const card = document.createElement('div');
+          card.className = 'rounded-xl bg-[#161d2d] border border-slate-800 p-2.5 space-y-2';
+          card.setAttribute('data-ck-id', ck.id);
+          card.innerHTML = `
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-slate-100 truncate">${escapeHtml(ck.name)}</div>
+                <div class="text-[10px] text-slate-400 font-mono mt-0.5">
+                  Az ${az}° / El ${elDeg}° · FOV ${Math.round(ck.params.objFov)}° · 前景 ${ck.params.frontScale.toFixed(2)}x
+                </div>
+              </div>
+              <span class="ck-weight-label text-[11px] font-mono font-semibold text-indigo-300 shrink-0">0%</span>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-slate-900 overflow-hidden">
+              <div class="ck-weight-bar h-full bg-gradient-to-r from-indigo-500 to-sky-400 transition-all duration-75" style="width: 0%"></div>
+            </div>
+            <div class="flex items-center justify-between gap-2 text-[10px] text-slate-400">
+              <span>影響角度範圍</span>
+              <input type="range" min="15" max="150" step="5" value="${ck.falloffAngle}" class="ck-cone-slider flex-1 mx-1" />
+              <span class="ck-cone-val font-mono text-slate-200 w-8 text-right">${ck.falloffAngle}°</span>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 pt-0.5">
+              <button type="button" data-ck-act="jump" class="py-1 rounded-md bg-slate-800 hover:bg-sky-500/20 hover:text-sky-300 text-[11px] text-slate-200 transition">跳轉視角</button>
+              <button type="button" data-ck-act="update" class="py-1 rounded-md bg-slate-800 hover:bg-indigo-500/20 hover:text-indigo-300 text-[11px] text-slate-200 transition">覆寫更新</button>
+              <button type="button" data-ck-act="delete" class="py-1 rounded-md bg-slate-800 hover:bg-rose-500/20 hover:text-rose-300 text-[11px] text-slate-400 transition">刪除</button>
+            </div>
+          `;
+
+          const coneSlider = card.querySelector('.ck-cone-slider');
+          const coneVal = card.querySelector('.ck-cone-val');
+          coneSlider.addEventListener('input', () => {
+            ck.falloffAngle = parseFloat(coneSlider.value);
+            coneVal.textContent = ck.falloffAngle + '°';
+          });
+
+          card.querySelector('[data-ck-act="jump"]').addEventListener('click', () => {
+            if (ck.spherical) {
+              orbit.animGoal = {
+                radius: ck.spherical.radius,
+                phi: ck.spherical.phi,
+                theta: ck.spherical.theta
+              };
+            } else {
+              const s = new THREE.Spherical().setFromVector3(ck.dir.clone().multiplyScalar(orbit.spherical.radius));
+              orbit.animGoal = { radius: s.radius, phi: s.phi, theta: s.theta };
+            }
+            // Also load its params into editor sliders so user can inspect/tweak
+            obj.params = Object.assign({}, ck.params, { curve: { ...ck.params.curve } });
+            syncObjectControlsUI();
+            showToast(`已切換至「${ck.name}」視角`);
+          });
+
+          card.querySelector('[data-ck-act="update"]').addEventListener('click', () => {
+            _tmpWorldCenter.copy(obj.localCenter).applyMatrix4(obj.mesh.matrixWorld);
+            ck.dir.copy(camera.position).sub(_tmpWorldCenter).normalize();
+            ck.spherical = { radius: orbit.spherical.radius, phi: orbit.spherical.phi, theta: orbit.spherical.theta };
+            ck.sceneFov = camera.fov;
+            ck.params = Object.assign({}, obj.params, { curve: { ...obj.params.curve } });
+            renderCamKeysList();
+            showToast(`已用目前鏡頭與參數更新「${ck.name}」`);
+          });
+
+          card.querySelector('[data-ck-act="delete"]').addEventListener('click', () => {
+            obj.camKeys = obj.camKeys.filter(k => k.id !== ck.id);
+            renderCamKeysList();
+            renderObjectList();
+            showToast(`已刪除 CamKey「${ck.name}」`);
+          });
+
+          el.camKeysListContainer.appendChild(card);
+        }
+      }
+
+      function escapeHtml(str) {
+        return String(str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      }
+
+      function refreshAllUI() {
+        syncSceneFovUI();
+        syncObjectControlsUI();
+        renderObjectList();
+        renderCamKeysList();
+      }
+
+      function captureCurrentCamKey() {
+        const obj = getSelectedObject();
+        if (!obj) return;
+        _tmpWorldCenter.copy(obj.localCenter).applyMatrix4(obj.mesh.matrixWorld);
+        const dir = camera.position.clone().sub(_tmpWorldCenter).normalize();
+        const customName = el.camKeyNameInput.value.trim();
+        const name = customName || `視角 #${obj.camKeys.length + 1} (FOV ${Math.round(obj.params.objFov)}°)`;
+        obj.camKeys.push({
+          id: 'ck_' + (state.nextKeyId++),
+          name,
+          dir,
+          spherical: { radius: orbit.spherical.radius, phi: orbit.spherical.phi, theta: orbit.spherical.theta },
+          sceneFov: camera.fov,
+          falloffAngle: 65,
+          params: Object.assign({}, obj.params, { curve: { ...obj.params.curve } }),
+          liveWeight: 1
+        });
+        el.camKeyNameInput.value = '';
+        renderCamKeysList();
+        renderObjectList();
+        showToast(`已擷取 CamKey：「${name}」`);
+      }
+
+      // =========================================================================
+      // 8. EVENT LISTENERS FOR ALL CONTROLS
+      // =========================================================================
+      // Tabs
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const target = btn.getAttribute('data-tab');
+          document.querySelectorAll('.tab-btn').forEach(b => {
+            const active = b === btn;
+            b.className = active
+              ? 'tab-btn py-1.5 px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1 bg-sky-500/15 text-sky-300 border border-sky-500/30'
+              : 'tab-btn py-1.5 px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1 text-slate-400 hover:text-slate-200 border border-transparent';
+          });
+          ['scene', 'forced', 'camkeys'].forEach(t => {
+            document.getElementById('tab-' + t).classList.toggle('hidden', t !== target);
+          });
+        });
+      });
+
+      // Mobile inspector toggle
+      document.getElementById('btnTogglePanel').addEventListener('click', () => {
+        el.inspectorPanel.classList.toggle('translate-x-full');
+      });
+
+      // Scene FOV & Presets
+      el.sceneFovSlider.addEventListener('input', () => {
+        setSceneFov(parseFloat(el.sceneFovSlider.value), orbit.dollyZoomEnabled);
+      });
+      el.dollyZoomToggle.addEventListener('change', () => {
+        orbit.dollyZoomEnabled = el.dollyZoomToggle.checked;
+      });
+      el.showGridToggle.addEventListener('change', () => {
+        gridHelper.visible = el.showGridToggle.checked;
+      });
+      el.showFocusPlaneToggle.addEventListener('change', () => {
+        state.showFocusPlane = el.showFocusPlaneToggle.checked;
+        focusPlaneHelper.visible = state.showFocusPlane;
+      });
+
+      document.querySelectorAll('.fov-preset-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const fov = parseFloat(btn.getAttribute('data-fov-preset'));
+          setSceneFov(fov, orbit.dollyZoomEnabled);
+          showToast(`已切換場景鏡頭為 ${fov}°`);
+        });
+      });
+
+      document.getElementById('btnFocusSelected').addEventListener('click', () => {
+        const obj = getSelectedObject();
+        if (!obj) return;
+        _tmpWorldCenter.copy(obj.localCenter).applyMatrix4(obj.mesh.matrixWorld);
+        orbit.target.copy(_tmpWorldCenter);
+        orbit.spherical.radius = Math.max(2.2, obj.boundingRadius * 3.1);
+        applyOrbitToCamera();
+        showToast(`已對焦至「${obj.name}」`);
+      });
+
+      // Shading buttons
+      document.querySelectorAll('.shading-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.shading = btn.getAttribute('data-shading');
+          document.querySelectorAll('.shading-btn').forEach(b => {
+            const active = b === btn;
+            b.className = active
+              ? 'shading-btn py-1.5 rounded-lg text-[11px] font-medium bg-sky-500/20 text-sky-300 border border-sky-500/40 transition'
+              : 'shading-btn py-1.5 rounded-lg text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition';
+          });
+          for (const obj of state.objects) {
+            applyShadingToObject(obj, state.shading);
+          }
+        });
+      });
+
+      // Active Object Dropdown
+      el.activeObjectSelect.addEventListener('change', () => {
+        state.selectedId = el.activeObjectSelect.value;
+        refreshAllUI();
+      });
+
+      // Forced Perspective Sliders
+      function bindParamSlider(inputEl, propKey, formatFn, displayEl) {
+        inputEl.addEventListener('input', () => {
+          const obj = getSelectedObject();
+          if (!obj) return;
+          const val = parseFloat(inputEl.value);
+          obj.params[propKey] = val;
+          displayEl.textContent = formatFn(val);
+        });
+      }
+      el.fpEnabledToggle.addEventListener('change', () => {
+        const obj = getSelectedObject();
+        if (obj) obj.params.fpEnabled = el.fpEnabledToggle.checked;
+      });
+      bindParamSlider(el.objFovSlider, 'objFov', v => Math.round(v) + '°', el.objFovVal);
+      bindParamSlider(el.frontScaleSlider, 'frontScale', v => v.toFixed(2) + 'x', el.frontScaleVal);
+      bindParamSlider(el.backScaleSlider, 'backScale', v => v.toFixed(2) + 'x', el.backScaleVal);
+      bindParamSlider(el.depthStretchSlider, 'depthStretch', v => v.toFixed(2) + 'x', el.depthStretchVal);
+      bindParamSlider(el.focusOffsetSlider, 'focusOffset', v => v.toFixed(2), el.focusOffsetVal);
+      bindParamSlider(el.propScaleX, 'scaleX', v => v.toFixed(2), el.propScaleXVal);
+      bindParamSlider(el.propScaleY, 'scaleY', v => v.toFixed(2), el.propScaleYVal);
+      bindParamSlider(el.propScaleZ, 'scaleZ', v => v.toFixed(2), el.propScaleZVal);
+
+      document.getElementById('btnResetFp').addEventListener('click', () => {
+        const obj = getSelectedObject();
+        if (!obj) return;
+        obj.params = createDefaultParams();
+        obj.params.objFov = Math.round(camera.fov);
+        syncObjectControlsUI();
+        showToast('已重設此物件的強制透視參數');
+      });
+
+      // Curve Presets
+      document.querySelectorAll('.curve-preset-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const obj = getSelectedObject();
+          if (!obj) return;
+          const preset = CURVE_PRESETS[btn.getAttribute('data-curve-preset')];
+          if (preset) {
+            obj.params.curve = { ...preset };
+            renderFalloffCurveSvg(obj.params.curve);
+          }
+        });
+      });
+
+      // CamKeys Actions
+      el.camKeysAutoDriveToggle.addEventListener('change', () => {
+        const obj = getSelectedObject();
+        if (obj) obj.autoDriveCamKeys = el.camKeysAutoDriveToggle.checked;
+      });
+      document.getElementById('btnCaptureCamKey').addEventListener('click', captureCurrentCamKey);
+      document.getElementById('btnQuickCapture').addEventListener('click', captureCurrentCamKey);
+
+      // PLY Import (Button + Drag & Drop)
+      const plyFileInput = document.getElementById('plyFileInput');
+      document.getElementById('btnImportPly').addEventListener('click', () => plyFileInput.click());
+
+      function loadModelByExtension(file, ext) {
+        return new Promise((resolve, reject) => {
+          if (ext === 'ply') {
+            file.arrayBuffer().then(buf => {
+              const { geometry, isPointCloud } = parsePLYBuffer(buf);
+              const hasVertexColor = !!geometry.attributes.color;
+              const mat = createMaterialForMode('original', hasVertexColor, isPointCloud, null);
+              const mesh = isPointCloud ? new THREE.Points(geometry, mat) : new THREE.Mesh(geometry, mat);
+              resolve(normalizeRootGroup(mesh));
+            }).catch(reject);
+          } else if (ext === 'glb' || ext === 'gltf') {
+            if (!THREE.GLTFLoader) return reject(new Error('GLTFLoader 尚未載入完成'));
+            const loader = new THREE.GLTFLoader();
+            const readerPromise = ext === 'glb' ? file.arrayBuffer() : file.text();
+            readerPromise.then(data => {
+              loader.parse(data, '', gltf => {
+                resolve(normalizeRootGroup(gltf.scene || gltf.scenes[0]));
+              }, err => reject(err || new Error('GLTF/GLB 解析失敗')));
+            }).catch(reject);
+          } else if (ext === 'obj') {
+            if (!THREE.OBJLoader) return reject(new Error('OBJLoader 尚未載入完成'));
+            file.text().then(text => {
+              const objGroup = new THREE.OBJLoader().parse(text);
+              resolve(normalizeRootGroup(objGroup));
+            }).catch(reject);
+          } else if (ext === 'stl') {
+            if (!THREE.STLLoader) return reject(new Error('STLLoader 尚未載入完成'));
+            file.arrayBuffer().then(buf => {
+              const geometry = new THREE.STLLoader().parse(buf);
+              if (!geometry.attributes.normal) geometry.computeVertexNormals();
+              const mat = createMaterialForMode('original', !!geometry.attributes.color, false, null);
+              resolve(normalizeRootGroup(new THREE.Mesh(geometry, mat)));
+            }).catch(reject);
+          } else {
+            reject(new Error(`不支援的格式：.${ext}`));
+          }
+        });
+      }
+
+      async function handlePlyFiles(files) {
+        const supported = ['glb', 'gltf', 'obj', 'stl', 'ply'];
+        for (const file of files) {
+          const extMatch = file.name.toLowerCase().match(/\.([a-z0-9]+)$/);
+          const ext = extMatch ? extMatch[1] : '';
+          if (!supported.includes(ext)) {
+            showToast(`不支援的檔案：${file.name}（支援 GLB/GLTF/OBJ/STL/PLY）`);
+            continue;
+          }
+          try {
+            const normalizedRoot = await loadModelByExtension(file, ext);
+            const baseName = file.name.replace(/\.[^.]+$/, '');
+            const rec = registerSceneObject(
+              baseName,
+              normalizedRoot,
+              ext.toUpperCase(),
+              { fpEnabled: true, objFov: Math.round(camera.fov), frontScale: 1.2, backScale: 0.85, depthStretch: 1.1 }
+            );
+            state.selectedId = rec.id;
+            _tmpWorldCenter.copy(rec.localCenter).applyMatrix4(rec.mesh.matrixWorld);
+            orbit.target.copy(_tmpWorldCenter);
+            orbit.spherical.radius = Math.max(3.5, rec.boundingRadius * 3.0);
+            applyOrbitToCamera();
+            refreshAllUI();
+            showToast(`成功匯入 ${file.name}（${rec.totalVerts.toLocaleString()} 頂點）`);
+          } catch (err) {
+            showToast('匯入失敗：' + (err.message || '無法解析此 3D 檔案'));
+          }
+        }
+      }
+
+      plyFileInput.addEventListener('change', e => {
+        if (e.target.files && e.target.files.length) {
+          handlePlyFiles(e.target.files);
+          plyFileInput.value = '';
+        }
+      });
+
+      const dropOverlay = document.getElementById('dropOverlay');
+      viewportWrap.addEventListener('dragover', e => {
+        e.preventDefault();
+        dropOverlay.classList.remove('hidden');
+      });
+      viewportWrap.addEventListener('dragleave', e => {
+        if (!viewportWrap.contains(e.relatedTarget)) dropOverlay.classList.add('hidden');
+      });
+      viewportWrap.addEventListener('drop', e => {
+        e.preventDefault();
+        dropOverlay.classList.add('hidden');
+        if (e.dataTransfer && e.dataTransfer.files.length) {
+          handlePlyFiles(e.dataTransfer.files);
+        }
+      });
+
+      // Reset Demo / Export Deformed PLY / Screenshot
+      document.getElementById('btnResetDemo').addEventListener('click', loadDemoScene);
+
+      document.getElementById('btnExportGlb').addEventListener('click', () => {
+        const obj = getSelectedObject();
+        if (obj) exportObjectToGLB(obj);
+      });
+
+      document.getElementById('btnExportPly').addEventListener('click', () => {
+        const obj = getSelectedObject();
+        if (!obj) return;
+        const plyText = exportGeometryToPLY(obj);
+        const blob = new Blob([plyText], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${obj.name.replace(/\s+/g, '_')}_forced_perspective.ply`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(`已匯出「${obj.name}」的強制透視變形 PLY`);
+      });
+
+      document.getElementById('btnScreenshot').addEventListener('click', () => {
+        renderer.render(scene, camera);
+        const a = document.createElement('a');
+        a.href = canvas.toDataURL('image/png');
+        a.download = `camkeys_fov_${Math.round(camera.fov)}deg.png`;
+        a.click();
+        showToast('已下載目前視角 PNG 截圖');
+      });
+
+      // =========================================================================
+      // 9. RESIZE & ANIMATION LOOP
+      // =========================================================================
+      function handleResize() {
+        const w = viewportWrap.clientWidth;
+        const h = viewportWrap.clientHeight;
+        if (w <= 0 || h <= 0) return;
+        renderer.setSize(w, h, false);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+      }
+      window.addEventListener('resize', handleResize);
+      new ResizeObserver(handleResize).observe(viewportWrap);
+
+      let animFrameId = null;
+      function animate() {
+        animFrameId = requestAnimationFrame(animate);
+
+        // Smooth camera flight when jumping to a CamKey
+        if (orbit.animGoal) {
+          orbit.spherical.radius = lerp(orbit.spherical.radius, orbit.animGoal.radius, 0.14);
+          orbit.spherical.phi = lerp(orbit.spherical.phi, orbit.animGoal.phi, 0.14);
+          // Shortest angular path for theta
+          let dTheta = orbit.animGoal.theta - orbit.spherical.theta;
+          while (dTheta > Math.PI) dTheta -= Math.PI * 2;
+          while (dTheta < -Math.PI) dTheta += Math.PI * 2;
+          orbit.spherical.theta += dTheta * 0.14;
+          applyOrbitToCamera();
+          if (Math.abs(dTheta) < 0.003 && Math.abs(orbit.spherical.phi - orbit.animGoal.phi) < 0.003 && Math.abs(orbit.spherical.radius - orbit.animGoal.radius) < 0.02) {
+            orbit.animGoal = null;
+          }
+        }
+
+        // Update CamKeys interpolation + Forced Perspective for EVERY object
+        const selectedObj = getSelectedObject();
+        let selectedActiveKeys = [];
+        for (const obj of state.objects) {
+          const active = computeCamKeysBlend(obj);
+          if (obj === selectedObj) selectedActiveKeys = active;
+          applyForcedPerspectiveToObject(obj);
+        }
+
+        // Update Focus Plane Helper position/orientation
+        if (state.showFocusPlane && selectedObj) {
+          focusPlaneHelper.visible = true;
+          _tmpWorldCenter.copy(selectedObj.localCenter).applyMatrix4(selectedObj.mesh.matrixWorld);
+          const viewDir = new THREE.Vector3().subVectors(_tmpWorldCenter, camera.position).normalize();
+          focusPlaneHelper.position.copy(_tmpWorldCenter).addScaledVector(viewDir, selectedObj.effectiveParams.focusOffset);
+          focusPlaneHelper.quaternion.copy(camera.quaternion);
+        } else {
+          focusPlaneHelper.visible = false;
+        }
+
+        // Update live HUD readouts
+        el.hudDist.textContent = orbit.spherical.radius.toFixed(2);
+        const azDeg = Math.round(THREE.MathUtils.radToDeg(orbit.spherical.theta)) % 360;
+        const elDeg = Math.round(90 - THREE.MathUtils.radToDeg(orbit.spherical.phi));
+        el.hudAngles.textContent = `Az ${azDeg}° / El ${elDeg}°`;
+
+        if (selectedObj && selectedActiveKeys.length > 0) {
+          el.hudCamKeyStatus.classList.remove('hidden');
+          el.hudCamKeyText.textContent = selectedActiveKeys
+            .sort((a, b) => b.w - a.w)
+            .slice(0, 2)
+            .map(item => `${item.ck.name} ${Math.round(item.ck.liveWeight * 100)}%`)
+            .join(' + ');
+        } else {
+          el.hudCamKeyStatus.classList.add('hidden');
+        }
+
+        // Update CamKey live weight bars in DOM
+        if (selectedObj && selectedObj.camKeys.length > 0) {
+          for (const ck of selectedObj.camKeys) {
+            const card = el.camKeysListContainer.querySelector(`[data-ck-id="${ck.id}"]`);
+            if (card) {
+              const pct = Math.round(ck.liveWeight * 100);
+              const bar = card.querySelector('.ck-weight-bar');
+              const lbl = card.querySelector('.ck-weight-label');
+              if (bar) bar.style.width = pct + '%';
+              if (lbl) lbl.textContent = pct + '%';
+            }
+          }
+        }
+
+        renderer.render(scene, camera);
+      }
+
+      // Initialize
+      if (window.lucide) window.lucide.createIcons();
+      handleResize();
+      loadDemoScene();
+      animate();
+    })();
+  </script>
+</body>
+</html>
